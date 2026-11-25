@@ -26,7 +26,16 @@ process.on("unhandledRejection", (reason, promise) => {
 });
 const clock = SystemClock;
 
-logger.info(`Starting bonob with config ${JSON.stringify({ ...config, secret: "*******" })}`);
+logger.info(
+  `Starting bonob with config ${JSON.stringify({
+    ...config,
+    secret: "*******",
+    tokenStore: {
+      ...config.tokenStore,
+      s3SecretKey: config.tokenStore.s3SecretKey ? "*******" : undefined,
+    },
+  })}`
+);
 
 const bonob = bonobService(
   config.sonos.serviceName,
