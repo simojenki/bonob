@@ -76,6 +76,7 @@ export default function () {
     port,
     bonobUrl: url(bonobUrl),
     secret: bnbEnvVar<string>("SECRET", { default: "bonob" })!,
+    previousSecret: bnbEnvVar<string>("PREVIOUS_SECRET"),
     authTimeout: bnbEnvVar<string>("AUTH_TIMEOUT", { default: "1h" })!,
     icons: {
       foregroundColor: bnbEnvVar<string>("ICON_FOREGROUND_COLOR", {

@@ -260,6 +260,17 @@ describe("config", () => {
     });
   });
 
+  describe("previousSecret", () => {
+    it("should default to undefined", () => {
+      expect(config().previousSecret).toBeUndefined();
+    });
+
+    it("should be overridable using BNB_PREVIOUS_SECRET", () => {
+      process.env["BNB_PREVIOUS_SECRET"] = "old secret";
+      expect(config().previousSecret).toEqual("old secret");
+    });
+  });
+
   describe("authTimeout", () => {
     it("should default to 1h", () => {
       expect(config().authTimeout).toEqual("1h");

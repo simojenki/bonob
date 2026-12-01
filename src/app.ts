@@ -30,6 +30,7 @@ logger.info(
   `Starting bonob with config ${JSON.stringify({
     ...config,
     secret: "*******",
+    previousSecret: config.previousSecret ? "*******" : undefined,
     tokenStore: {
       ...config.tokenStore,
       s3SecretKey: config.tokenStore.s3SecretKey ? "*******" : undefined,
@@ -252,7 +253,11 @@ const app = server(
     applyContextPath: true,
     logRequests: config.logRequests,
     version,
-    smapiAuthTokens: new JWTSmapiLoginTokens(clock, config.secret, config.authTimeout),
+    smapiAuthTokens: new JWTSmapiLoginTokens(
+      clock,
+      { current: config.secret, previous: config.previousSecret },
+      config.authTimeout
+    ),
     externalImageResolver: artistImageFetcher
   }, selectTokenStore()
 );

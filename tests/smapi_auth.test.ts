@@ -17,6 +17,7 @@ import { either as E } from "fp-ts";
 import { FixedClock } from "../src/clock";
 import dayjs from "dayjs";
 import { b64Encode } from "../src/b64";
+import logger from "../src/logger";
 
 describe("smapiTokenAsString", () => {
   it("can round trip token to and from string", () => {
@@ -67,7 +68,7 @@ describe("auth", () => {
     const expiresIn = "1h";
     const secret = `secret-${uuid()}`;
     const key = uuid();
-    const smapiLoginTokens = new JWTSmapiLoginTokens(clock, secret, expiresIn, () => key);
+    const smapiLoginTokens = new JWTSmapiLoginTokens(clock, { current: secret }, expiresIn, () => key);
 
     describe("issuing a new token", () => {
       it("should issue a token that can then be verified", () => {
@@ -102,7 +103,7 @@ describe("auth", () => {
 
           const vXSmapiTokens = new JWTSmapiLoginTokens(
             clock,
-            secret,
+            { current: secret },
             expiresIn,
             uuid,
             SMAPI_TOKEN_VERSION
@@ -110,7 +111,7 @@ describe("auth", () => {
 
           const vXPlus1SmapiTokens = new JWTSmapiLoginTokens(
             clock,
-            secret,
+            { current: secret },
             expiresIn,
             () => uuid(),
             SMAPI_TOKEN_VERSION + 1
@@ -132,7 +133,7 @@ describe("auth", () => {
 
           const smapiToken = new JWTSmapiLoginTokens(
             clock,
-            "A different secret",
+            { current: "A different secret" },
             expiresIn
           ).issue(authToken as ServiceTokenString);
 
@@ -168,7 +169,7 @@ describe("auth", () => {
 
         const tokensWith30SecondExpiry = new JWTSmapiLoginTokens(
           clock,
-          uuid(),
+          { current: uuid() },
           "30s"
         );
 
@@ -186,6 +187,111 @@ describe("auth", () => {
             )
           )
         );
+      });
+    });
+
+    describe("with a previous secret", () => {
+      const current = `current-${uuid()}`;
+      const previous = `previous-${uuid()}`;
+      const rotated = new JWTSmapiLoginTokens(clock, { current, previous }, expiresIn);
+      const issuedUnder = (secret: string) =>
+        new JWTSmapiLoginTokens(clock, { current: secret }, expiresIn);
+
+      let debug: jest.SpyInstance;
+      let info: jest.SpyInstance;
+
+      beforeEach(() => {
+        debug = jest.spyOn(logger, "debug").mockImplementation(() => logger);
+        info = jest.spyOn(logger, "info").mockImplementation(() => logger);
+      });
+
+      afterEach(() => {
+        jest.restoreAllMocks();
+      });
+
+      it("should verify a token signed with the current secret and log the current secret", () => {
+        const serviceToken = uuid() as ServiceTokenString;
+
+        const result = rotated.verify(issuedUnder(current).issue(serviceToken));
+
+        expect(result).toEqual(E.right(serviceToken));
+        expect(debug).toHaveBeenCalledWith(
+          expect.stringContaining("verified with current secret")
+        );
+        expect(info).not.toHaveBeenCalledWith(
+          expect.stringContaining("verified with previous secret")
+        );
+      });
+
+      it("should verify a token signed with the previous secret and log the previous secret", () => {
+        const username = `user-${uuid()}`;
+        const serviceToken = b64Encode(
+          JSON.stringify({ username, password: uuid() })
+        ) as ServiceTokenString;
+
+        const result = rotated.verify(issuedUnder(previous).issue(serviceToken));
+
+        expect(result).toEqual(E.right(serviceToken));
+        expect(info).toHaveBeenCalledWith(
+          `verified with previous secret for user [${username}]`
+        );
+      });
+
+      it("should return an ExpiredTokenError for an expired token signed with the previous secret", () => {
+        const serviceToken = uuid() as ServiceTokenString;
+        const now = dayjs();
+        const expiryClock = new FixedClock(now.subtract(31, "seconds"));
+        const expiredToken = new JWTSmapiLoginTokens(
+          expiryClock,
+          { current: previous },
+          "30s"
+        ).issue(serviceToken);
+        expiryClock.time = now;
+
+        const result = new JWTSmapiLoginTokens(
+          expiryClock,
+          { current, previous },
+          "30s"
+        ).verify(expiredToken);
+
+        expect(result).toEqual(
+          E.left(new ExpiredTokenError(serviceToken, expiredToken.token))
+        );
+        expect(info).toHaveBeenCalledWith(
+          expect.stringContaining("verified with previous secret")
+        );
+      });
+
+      it("should refuse a token signed with neither secret, expired or not", () => {
+        const unrelated = `unrelated-${uuid()}`;
+        const now = dayjs();
+        const expiryClock = new FixedClock(now.subtract(31, "seconds"));
+        const expiredToken = new JWTSmapiLoginTokens(
+          expiryClock,
+          { current: unrelated },
+          "30s"
+        ).issue(uuid() as ServiceTokenString);
+        expiryClock.time = now;
+        const verifier = new JWTSmapiLoginTokens(
+          expiryClock,
+          { current, previous },
+          "30s"
+        );
+
+        expect(rotated.verify(issuedUnder(unrelated).issue(uuid() as ServiceTokenString))).toEqual(
+          E.left(new InvalidTokenError("invalid signature"))
+        );
+        expect(verifier.verify(expiredToken)).toEqual(
+          E.left(new InvalidTokenError("invalid signature"))
+        );
+      });
+
+      it("should sign new tokens with the current secret", () => {
+        const serviceToken = uuid() as ServiceTokenString;
+
+        const result = issuedUnder(current).verify(rotated.issue(serviceToken));
+
+        expect(result).toEqual(E.right(serviceToken));
       });
     });
   });

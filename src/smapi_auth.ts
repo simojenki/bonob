@@ -1,8 +1,9 @@
 import { either as E } from "fp-ts";
-import jwt from "jsonwebtoken";
+import jwt, { VerifyOptions } from "jsonwebtoken";
 import { v4 as uuid } from "uuid";
 import { b64Decode, b64Encode } from "./b64";
 import { Clock } from "./clock";
+import logger from "./logger";
 
 /** A JWT string — used as key in token stores */
 export type JwtTokenString = string & { readonly __brand: unique symbol };
@@ -141,33 +142,89 @@ export const smapiTokenFromString = (smapiTokenString: string): SmapiToken =>
 
 export const SMAPI_TOKEN_VERSION = 2;
 
+export type SmapiTokenSecrets = { current: string; previous?: string };
+
+type SecretName = keyof SmapiTokenSecrets;
+
+const usernameFrom = (serviceToken: ServiceTokenString): string => {
+  try {
+    const decoded = JSON.parse(b64Decode(serviceToken)) as { username?: string };
+    return decoded.username ?? "unknown";
+  } catch {
+    return "unknown";
+  }
+};
+
 export class JWTSmapiLoginTokens implements SmapiAuthTokens {
   private readonly clock: Clock;
-  private readonly secret: string;
+  private readonly secrets: SmapiTokenSecrets;
   private readonly expiresIn: string;
   private readonly version: number;
   private readonly keyGenerator: () => string;
 
   constructor(
     clock: Clock,
-    secret: string,
+    secrets: SmapiTokenSecrets,
     expiresIn: string,
     keyGenerator: () => string = uuid,
     version: number = SMAPI_TOKEN_VERSION
   ) {
     this.clock = clock;
-    this.secret = secret;
+    this.secrets = secrets;
     this.expiresIn = expiresIn;
     this.version = version;
     this.keyGenerator = keyGenerator;
   }
+
+  private signingKey = (secret: string, key: SmapiKeyString) =>
+    secret + this.version + key;
+
+  private verifyWith = (
+    smapiToken: SmapiToken,
+    secret: string,
+    options?: VerifyOptions
+  ): E.Either<Error, ServiceTokenString> => {
+    try {
+      const verified = jwt.verify(
+        smapiToken.token,
+        this.signingKey(secret, smapiToken.key),
+        options
+      ) as { serviceToken: ServiceTokenString };
+      return E.right(verified.serviceToken);
+    } catch (e) {
+      return E.left(isError(e) ? e : new Error("Failed to verify token"));
+    }
+  };
+
+  private expired = (
+    smapiToken: SmapiToken,
+    secret: string
+  ): E.Either<ToSmapiFault, ServiceTokenString> => {
+    const verified = this.verifyWith(smapiToken, secret, {
+      ignoreExpiration: true,
+    });
+    return E.isRight(verified)
+      ? E.left(new ExpiredTokenError(verified.right, smapiToken.token))
+      : E.left(new InvalidTokenError(verified.left.message));
+  };
+
+  private logVerified = (
+    secretName: SecretName,
+    serviceToken: ServiceTokenString
+  ) => {
+    const message = `verified with ${secretName} secret for user [${usernameFrom(
+      serviceToken
+    )}]`;
+    if (secretName === "current") logger.debug(message);
+    else logger.info(message);
+  };
 
   issue = (serviceToken: ServiceTokenString) => {
     const key = this.keyGenerator() as SmapiKeyString;
     return {
       token: jwt.sign(
         { serviceToken, iat: this.clock.now().unix() },
-        this.secret + this.version + key,
+        this.signingKey(this.secrets.current, key),
         { expiresIn: this.expiresIn }
       ) as JwtTokenString,
       key,
@@ -184,27 +241,33 @@ export class JWTSmapiLoginTokens implements SmapiAuthTokens {
   };
 
   verify = (smapiToken: SmapiToken): E.Either<ToSmapiFault, ServiceTokenString> => {
-    try {
-      return E.right(
-        (
-          jwt.verify(
-            smapiToken.token,
-            this.secret + this.version + smapiToken.key
-          ) as any
-        ).serviceToken as ServiceTokenString
-      );
-    } catch (e) {
-      if (isTokenExpiredError(e)) {
-        const serviceToken = (
-          jwt.verify(
-            smapiToken.token,
-            this.secret + this.version + smapiToken.key,
-            { ignoreExpiration: true }
-          ) as any
-        ).serviceToken as ServiceTokenString;
-        return E.left(new ExpiredTokenError(serviceToken, smapiToken.token));
-      } else if (isError(e)) return E.left(new InvalidTokenError(e.message));
-      else return E.left(new InvalidTokenError("Failed to verify token"));
+    const attempts: Array<{ name: SecretName; secret: string }> = [
+      { name: "current", secret: this.secrets.current },
+    ];
+    if (this.secrets.previous !== undefined) {
+      attempts.push({ name: "previous", secret: this.secrets.previous });
     }
+
+    let firstError: Error | undefined;
+
+    for (const attempt of attempts) {
+      const verified = this.verifyWith(smapiToken, attempt.secret);
+      if (E.isRight(verified)) {
+        this.logVerified(attempt.name, verified.right);
+        return verified;
+      }
+      if (isTokenExpiredError(verified.left)) {
+        const expired = this.expired(smapiToken, attempt.secret);
+        if (E.isLeft(expired) && isExpiredTokenError(expired.left)) {
+          this.logVerified(attempt.name, expired.left.serviceToken);
+        }
+        return expired;
+      }
+      firstError = firstError ?? verified.left;
+    }
+
+    return E.left(
+      new InvalidTokenError(firstError?.message ?? "Failed to verify token")
+    );
   };
 }

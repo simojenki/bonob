@@ -83,7 +83,7 @@ Start bonob outside the LAN with sonos discovery & registration disabled as they
 docker run \
     -e BNB_PORT=4534 \
     -e BNB_SONOS_SERVICE_NAME=MyAwesomeMusic \
-    -e BNB_SECRET=changeme \
+    -e BNB_SECRET=generate-a-long-random-secret \
     -e BNB_URL=https://my-server.example.com/bonob \
     -e BNB_SONOS_AUTO_REGISTER=false \
     -e BNB_SONOS_DEVICE_DISCOVERY=false \
@@ -142,7 +142,7 @@ services:
       BNB_PORT: 4534
       # ip address of your machine running bonob
       BNB_URL: http://192.168.1.111:4534  
-      BNB_SECRET: changeme
+      BNB_SECRET: generate-a-long-random-secret
       BNB_SONOS_AUTO_REGISTER: "true"
       BNB_SONOS_DEVICE_DISCOVERY: "true"
       BNB_SONOS_SERVICE_ID: 246
@@ -161,7 +161,8 @@ item | default value | description
 ---- | ------------- | -----------
 BNB_PORT | 4534 | Default http port for bonob to listen on
 BNB_URL | http://$(hostname):4534 | URL (including path) for bonob so that sonos devices can communicate. **This must be either the public IP or DNS entry of the bonob instance so that the sonos devices can communicate with it.**
-BNB_SECRET | bonob | secret used for encrypting credentials
+BNB_SECRET | bonob | secret used for signing Sonos login tokens. Generate a long random value rather than using the default.
+BNB_PREVIOUS_SECRET | undefined | a previously used secret, still accepted when verifying Sonos login tokens so that linked households keep working after a secret change. Remove it once the logs no longer show tokens verified with the previous secret.
 BNB_AUTH_TIMEOUT | 1h | Timeout for the sonos auth token, described in the format [ms](https://github.com/vercel/ms), ie. '5s' == 5 seconds, '11h' == 11 hours.  In the case of using Navidrome this should be less than the value for ND_SESSIONTIMEOUT
 BNB_LOG_LEVEL | info | Log level. One of ['debug', 'info', 'warn', 'error']
 BNB_SERVER_LOG_REQUESTS | false | Whether or not to log http requests

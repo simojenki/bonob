@@ -111,7 +111,7 @@ const DEFAULT_SERVER_OPTS: ServerOpts = {
   version: "v?",
   smapiAuthTokens: new JWTSmapiLoginTokens(
     SystemClock,
-    `bonob-${uuid()}`,
+    { current: `bonob-${uuid()}` },
     "1m"
   ),
   externalImageResolver: axiosImageFetcher,
