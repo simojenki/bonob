@@ -1,4 +1,5 @@
 import { randomUUID as uuid } from "crypto";
+import { brotliCompressSync, deflateSync, gzipSync } from "zlib";
 import dayjs from "dayjs";
 import request from "supertest";
 import sharp from "sharp";
@@ -16,7 +17,7 @@ import { InMemoryLinkCodes, LinkCodes } from "../src/link_codes";
 import { Response } from "express";
 import { BonobUrl } from "../src/url_builder";
 import i8n, { randomLang } from "../src/i8n";
-import { iconArtURI, SONOS_RECOMMENDED_IMAGE_SIZES } from "../src/smapi";
+import { iconArtURI, SOAP_PATH, SONOS_RECOMMENDED_IMAGE_SIZES } from "../src/smapi";
 import { iconRevision } from "../src/icon";
 import { Clock, FixedClock, SystemClock } from "../src/clock";
 import { formatCoverArt } from "../src/art";
@@ -62,6 +63,88 @@ describe("server", () => {
 
           expect(res.status).toEqual(200);
           expect(res.header["content-security-policy"]).not.toContain("upgrade-insecure-requests");
+        });
+      });
+
+      describe("request body encodings", () => {
+        const linkCodes = {
+          has: jest.fn(),
+        };
+        const server = makeServer(
+          SONOS_DISABLED,
+          aService(),
+          bonobUrl,
+          new InMemoryMusicService(),
+          { linkCodes: () => linkCodes as unknown as LinkCodes }
+        );
+
+        const linkCode = "someLinkCode";
+        const soapRequest = `<?xml version="1.0" encoding="utf-8"?>
+          <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+            <soap:Body><getLastUpdate xmlns="http://www.sonos.com/Services/1.1"/></soap:Body>
+          </soap:Envelope>`;
+
+        const post = (path: string, contentType: string, body: string | Readonly<Buffer>, encoding?: string) =>
+          request(server)
+            .post(bonobUrl.path(path).pathname)
+            .set("content-type", contentType)
+            .set(encoding ? { "content-encoding": encoding } : {})
+            .serialize((it) => it)
+            .send(body as string);
+
+        beforeEach(() => {
+          linkCodes.has.mockReturnValue(false);
+        });
+
+        [
+          { type: "application/json", body: JSON.stringify({ linkCode }) },
+          { type: "application/x-www-form-urlencoded", body: `linkCode=${linkCode}` },
+        ].forEach(({ type, body }) => {
+          describe(`a body of ${type}`, () => {
+            ["br", "BR"].forEach((encoding) => {
+              it(`should reject ${encoding} with a 415, without parsing it`, async () => {
+                const res = await post("/login", type, brotliCompressSync(body), encoding);
+
+                expect(res.status).toEqual(415);
+                expect(linkCodes.has).not.toHaveBeenCalled();
+              });
+            });
+
+            [
+              { encoding: undefined, encoded: body },
+              { encoding: "identity", encoded: body },
+              { encoding: "gzip", encoded: gzipSync(body) },
+              { encoding: "GZIP", encoded: gzipSync(body) },
+              { encoding: "deflate", encoded: deflateSync(body) },
+            ].forEach(({ encoding, encoded }) => {
+              it(`should parse it when the content-encoding is ${encoding}`, async () => {
+                const res = await post("/login", type, encoded, encoding);
+
+                expect(res.status).toEqual(400);
+                expect(linkCodes.has).toHaveBeenCalledWith(linkCode);
+              });
+            });
+          });
+        });
+
+        describe("a SOAP request", () => {
+          it("should reject br with a 415", async () => {
+            const res = await post(SOAP_PATH, "text/xml", brotliCompressSync(soapRequest), "br");
+
+            expect(res.status).toEqual(415);
+          });
+
+          [
+            { encoding: undefined, encoded: soapRequest },
+            { encoding: "gzip", encoded: gzipSync(soapRequest) },
+          ].forEach(({ encoding, encoded }) => {
+            it(`should handle it when the content-encoding is ${encoding}`, async () => {
+              const res = await post(SOAP_PATH, "text/xml", encoded, encoding);
+
+              expect(res.status).toEqual(200);
+              expect(res.text).toContain("getLastUpdateResult");
+            });
+          });
         });
       });
 
