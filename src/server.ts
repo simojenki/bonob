@@ -77,6 +77,8 @@ export type ServerOpts = {
 
 const DEFAULT_TIMEOUT = "1h"
 
+const ACCEPTED_CONTENT_ENCODINGS: readonly string[] = ["identity", "gzip", "deflate"];
+
 function logSmapiValidationEvent(event: SmapiValidationEvent): void {
   if (event.type === 'invalidSmapiMessage')
     logger.warn(`SMAPI validation failed — ${event.messages}:\n${event.body}`);
@@ -142,6 +144,11 @@ function server(
       strictTransportSecurity: false,
     }),
   );
+  // Must stay ahead of the body parsers, which would otherwise decompress brotli for unauthenticated clients
+  app.use((req, res, next) => {
+    const encoding = (req.headers["content-encoding"] || "identity").toLowerCase();
+    return ACCEPTED_CONTENT_ENCODINGS.includes(encoding) ? next() : res.status(415).send();
+  });
   app.use(express.urlencoded({ extended: false }));
   app.use(express.json());
 
