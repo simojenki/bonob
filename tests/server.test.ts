@@ -970,6 +970,37 @@ describe("server", () => {
               });
             });
   
+            describe("when reporting now playing fails", () => {
+              it("should still stream the track", async () => {
+                const content = "some-track";
+
+                const stream = {
+                  status: 200,
+                  headers: {
+                    "content-type": "audio/mp3",
+                  },
+                  stream: streamContent(content),
+                };
+
+                musicService.login.mockResolvedValue(musicLibrary);
+                musicLibrary.stream.mockResolvedValue(stream);
+                musicLibrary.nowPlaying.mockRejectedValue("Subsonic error:Song not found");
+
+                const res = await request(server)
+                  .get(
+                    bonobUrl.path(`/stream/track/${trackId}`).pathname
+                  )
+                  .set('authorization', apiTokens.mint(serviceToken));
+
+                expect(res.status).toEqual(200);
+                expect(res.body.toString()).toEqual(content);
+
+                expect(musicLibrary.nowPlaying).toHaveBeenCalledWith(trackId);
+
+                expect(stream.stream.destroyed).toBe(true);
+              });
+            });
+
             describe("when sonos does not ask for a range", () => {
               describe("when the music service does not return a content-range, content-length or accept-ranges", () => {
                 it("should return a 200 with the data, without adding the undefined headers", async () => {

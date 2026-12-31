@@ -1285,10 +1285,9 @@ function bindSmapiSoapServiceToExpress(
               )
               .then(({ musicLibrary, playlist }) => {
                 if (seedId) {
-                  musicLibrary.addToPlaylist(
-                    playlist.id,
-                    seedId.split(":")[1]!
-                  );
+                  return musicLibrary
+                    .addToPlaylist(playlist.id, seedId.split(":")[1]!)
+                    .then((_) => playlist);
                 }
                 return playlist;
               })
@@ -1333,15 +1332,15 @@ function bindSmapiSoapServiceToExpress(
                 ...it,
                 indices: indices.split(",").map((it) => +it),
               }))
-              .then(({ musicLibrary, typeId, indices }) => {
+              .then(async ({ musicLibrary, typeId, indices }) => {
                 if (id == "playlists") {
-                  musicLibrary.playlists().then((it) => {
-                    indices.forEach((i) => {
-                      musicLibrary.deletePlaylist(it[i]!.id);
-                    });
-                  });
+                  return musicLibrary.playlists().then((it) =>
+                    Promise.all(
+                      indices.map(async (i) => musicLibrary.deletePlaylist(it[i]!.id))
+                    )
+                  );
                 } else {
-                  musicLibrary.removeFromPlaylist(typeId, indices);
+                  return musicLibrary.removeFromPlaylist(typeId, indices);
                 }
               })
               .then((_) => ({ removeFromContainerResult: { updateId: "" } })),
