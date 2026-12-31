@@ -727,6 +727,9 @@ const aTranscodeDecision = (fields: Partial<TranscodeDecision> = {}): TranscodeD
 const getTranscodeDecisionJson = (decision: TranscodeDecision) =>
   subsonicOK({ transcodeDecision: decision });
 
+const NOT_A_SUBSONIC_RESPONSE =
+  "Did not receive a Subsonic response, check that BNB_SUBSONIC_URL is correct, including any base path";
+
 describe("Subsonic", () => {
   const url = new URLBuilder("http://127.0.0.22:4567/some-context-path");
   const username = `user1-${uuid()}`;
@@ -798,6 +801,22 @@ describe("Subsonic", () => {
       it("should return an error", async () => {
         const result = await subsonic.ping(credentials)();
         expect(result).toEqual(E.left(new AuthFailure("Not authenticated, status not 'ok'")));
+      });
+    });
+
+    describe.each([
+      ["a html page", "<!DOCTYPE html><html><body>Some login page</body></html>"],
+      ["an empty body", ""],
+      ["json null", null],
+      ["some other json", { status: "ok" }],
+    ])("when the response is %s rather than a subsonic response", (_, data) => {
+      beforeEach(() => {
+        mockGET.mockResolvedValueOnce({ status: 200, data });
+      });
+
+      it("should return an error that mentions BNB_SUBSONIC_URL", async () => {
+        const result = await subsonic.ping(credentials)();
+        expect(result).toEqual(E.left(new AuthFailure(NOT_A_SUBSONIC_RESPONSE)));
       });
     });
   });  
@@ -1815,6 +1834,18 @@ describe("Subsonic", () => {
         const result = await subsonic.getTranscodeDecision(credentials, mediaId, SONOS_CLIENT_INFO);
 
         expect(result).toEqual(decision);
+      });
+    });
+
+    describe("when the response is not a subsonic response", () => {
+      beforeEach(() => {
+        mockPOST.mockResolvedValueOnce(ok("<!DOCTYPE html><html></html>"));
+      });
+
+      it("should fail with an error that mentions BNB_SUBSONIC_URL", async () => {
+        await expect(
+          subsonic.getTranscodeDecision(credentials, mediaId, SONOS_CLIENT_INFO)
+        ).rejects.toEqual(NOT_A_SUBSONIC_RESPONSE);
       });
     });
   });
