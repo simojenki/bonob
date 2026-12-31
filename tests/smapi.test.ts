@@ -3751,6 +3751,31 @@ describe("wsdl api", () => {
                   trackId
                 );
               });
+
+              it("should return a fault when adding the track fails", async () => {
+                musicLibrary.createPlaylist.mockResolvedValue({
+                  id: idOfNewPlaylist,
+                  name: title,
+                });
+                musicLibrary.addToPlaylist.mockRejectedValue("Subsonic error:Song not found");
+
+                await expect(
+                  ws.createContainerAsync({
+                    containerType: "playlist",
+                    title,
+                    parentId: "",
+                    seedId: `track:${trackId}`,
+                  })
+                ).rejects.toMatchObject({
+                  root: {
+                    Envelope: {
+                      Body: {
+                        Fault: { faultcode: "Server.ServiceUnknownError" },
+                      },
+                    },
+                  },
+                });
+              });
             });
           });
         });
@@ -3881,6 +3906,26 @@ describe("wsdl api", () => {
                   [1, 6, 9]
                 );
               });
+
+              it("should return a fault when removing the tracks fails", async () => {
+                musicLibrary.removeFromPlaylist.mockRejectedValue("Subsonic error:Playlist not found");
+
+                await expect(
+                  ws.removeFromContainerAsync({
+                    id: `playlist:${playlistId}`,
+                    indices: `1,6,9`,
+                    updateId: `updateId123`,
+                  })
+                ).rejects.toMatchObject({
+                  root: {
+                    Envelope: {
+                      Body: {
+                        Fault: { faultcode: "Server.ServiceUnknownError" },
+                      },
+                    },
+                  },
+                });
+              });
             });
 
             describe("removing a playlist", () => {
@@ -3924,6 +3969,27 @@ describe("wsdl api", () => {
                   3,
                   playlist5.id
                 );
+              });
+
+              it("should return a fault when deleting a playlist fails", async () => {
+                musicLibrary.playlists.mockResolvedValue([playlist1, playlist2]);
+                musicLibrary.deletePlaylist.mockRejectedValue("Subsonic error:Playlist not found");
+
+                await expect(
+                  ws.removeFromContainerAsync({
+                    id: `playlists`,
+                    indices: `0,1`,
+                    updateId: `updateId123`,
+                  })
+                ).rejects.toMatchObject({
+                  root: {
+                    Envelope: {
+                      Body: {
+                        Fault: { faultcode: "Server.ServiceUnknownError" },
+                      },
+                    },
+                  },
+                });
               });
             });
           });
