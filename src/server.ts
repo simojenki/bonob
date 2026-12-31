@@ -455,8 +455,11 @@ function server(
             logger.debug(
               `${trace} bnb-> ${req.path}, status=${status}, headers=${JSON.stringify(headers)}`
             );
-            (nowPlaying
-              ? musicLibrary.nowPlaying(id)
+            return (nowPlaying
+              ? musicLibrary.nowPlaying(id).catch((e) => {
+                  logger.warn(`${trace} Failed reporting now playing for ${id}: ${e}`);
+                  return false;
+                })
               : Promise.resolve(true)
             ).then((_) => {
               res.status(status);
@@ -471,7 +474,7 @@ function server(
           };
 
           if (stream.status == 200) {
-            respondWith({
+            return respondWith({
               status: 200,
               headers: {
                 "content-type": stream.headers["content-type"]
@@ -484,7 +487,7 @@ function server(
               nowPlaying: req.method == "GET",
             });
           } else if (stream.status == 206) {
-            respondWith({
+            return respondWith({
               status: 206,
               headers: {
                 "content-type": stream.headers["content-type"]
@@ -498,7 +501,7 @@ function server(
               nowPlaying: req.method == "GET",
             });
           } else {
-            respondWith({
+            return respondWith({
               status: stream.status,
               headers: {},
               sendStream: req.method == "GET",
