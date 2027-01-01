@@ -349,6 +349,15 @@ export function isError(
   return (subsonicResponse as SubsonicError).error !== undefined;
 }
 
+const subsonicResponseFrom = (
+  data: Partial<SubsonicEnvelope> | null | undefined,
+): SubsonicResponse => {
+  const subsonicResponse = data?.["subsonic-response"];
+  if (!subsonicResponse)
+    throw "Did not receive a Subsonic response, check that BNB_SUBSONIC_URL is correct, including any base path";
+  return subsonicResponse;
+};
+
 export type IdName = {
   readonly id: string;
   readonly name: string;
@@ -875,8 +884,7 @@ export class Subsonic {
     q: {} = {},
   ): Promise<T> =>
     this.get({ username, password }, path, { f: "json", ...q })
-      .then((response) => response.data as SubsonicEnvelope)
-      .then((json) => json["subsonic-response"])
+      .then((response) => subsonicResponseFrom(response.data))
       .then((json) => {
         if (isError(json)) throw `Subsonic error:${json.error.message}`;
         else return json as unknown as T;
@@ -895,8 +903,7 @@ export class Subsonic {
       { "Content-Type": "application/json" },
       body,
     )
-      .then((response) => response.data as SubsonicEnvelope)
-      .then((json) => json["subsonic-response"])
+      .then((response) => subsonicResponseFrom(response.data))
       .then((json) => {
         if (isError(json)) throw `Subsonic error:${json.error.message}`;
         else return json as unknown as T;
